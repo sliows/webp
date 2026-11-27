@@ -1,6 +1,7 @@
 // 결과 페이지(profile.html)의 동작: 주소의 아이디를 읽고, GitHub 정보를 가져와 점검하고, 화면을 채웁니다.
 // getPortfolio, cleanUsername, clearCache, timeAgo 는 js/github.js 에,
-// checkProfile(점수 매기기)은 js/check.js 에, getDemoPortfolio(예시 계정)는 js/demo.js 에 있습니다.
+// checkProfile(점수 매기기)은 js/check.js 에, getDemoPortfolio(예시 계정)는 js/demo.js 에,
+// saveCard(결과 카드 그림)는 js/card.js 에 있습니다.
 
 // ---------- 작은 도우미 함수 ----------
 
@@ -49,10 +50,24 @@ const ERROR_MESSAGES = {
   },
 };
 
-function showProblem(reason) {
+// resetAt: 조회 횟수가 다시 채워지는 시각(밀리초). 알 수 없으면 null
+function showProblem(reason, resetAt) {
   const message = ERROR_MESSAGES[reason] || ERROR_MESSAGES.network;
+  let text = message.text;
+
+  // 횟수 제한에 걸렸고 풀리는 시각을 알면, 몇 분 남았는지 알려 줍니다.
+  if (reason === "rate_limited" && resetAt) {
+    const minutes = Math.max(1, Math.ceil((resetAt - Date.now()) / 60000));
+    text = "GitHub가 한 시간에 허용하는 조회 횟수를 넘었습니다. 약 " + minutes + "분 뒤에 다시 조회할 수 있습니다.";
+  }
+
   document.getElementById("problem-title").textContent = message.title;
-  document.getElementById("problem-text").textContent = message.text;
+  document.getElementById("problem-text").textContent = text;
+
+  // 아이디 문제가 아니라 조회 자체가 안 될 때는, 예시 결과라도 볼 수 있게 버튼을 보여 줍니다.
+  if (reason === "rate_limited" || reason === "network") {
+    show("problem-demo");
+  }
   hide("loading");
   show("problem");
 }
@@ -60,9 +75,23 @@ function showProblem(reason) {
 // ---------- 화면 채우기 ----------
 
 function renderProfile(profile, totalStars) {
+  // 프로필 사진. 주소가 없거나 불러오지 못하면 이름 첫 글자를 동그라미 안에 보여 줍니다.
   const avatar = document.getElementById("avatar");
+  const initial = document.getElementById("avatar-initial");
+  initial.textContent = (profile.name || profile.login).slice(0, 1).toUpperCase();
+
+  function useInitial() {
+    avatar.hidden = true;
+    initial.hidden = false;
+  }
+
   const avatarUrl = safeUrl(profile.avatarUrl, "https://avatars.githubusercontent.com/");
-  if (avatarUrl) avatar.src = avatarUrl;
+  if (avatarUrl) {
+    avatar.addEventListener("error", useInitial); // 사진을 불러오지 못했을 때
+    avatar.src = avatarUrl;
+  } else {
+    useInitial();
+  }
 
   // 이름을 안 적어 둔 사람은 아이디를 이름 자리에 보여 줍니다.
   document.getElementById("name").textContent = profile.name || profile.login;
@@ -85,7 +114,7 @@ function renderProfile(profile, totalStars) {
 // 그대로 복사해 쓸 수 있는 예시 문구 상자를 만듭니다. 줄마다 "복사" 버튼이 붙습니다.
 function renderExamples(examples) {
   const box = el("div", "examples");
-  box.append(el("p", "examples-label", "예시 (복사해서 고쳐 쓰세요)"));
+  box.append(el("p", "examples-label", "예시 문구 (복사해서 고쳐 쓰세요)"));
 
   for (const text of examples) {
     const row = el("div", "example");
@@ -111,81 +140,272 @@ function renderExamples(examples) {
   return box;
 }
 
-// 점수, 한 줄 평, 고칠 점, 잘한 점을 그립니다. report는 check.js의 checkProfile이 만든 결과입니다.
+// 고쳐야 할 저장소들의 바로가기 링크를 만듭니다. 너무 많으면 8개까지만 보여 주고 나머지는 개수로 적습니다.
+function renderRepoLinks(repos) {
+  const box = el("div", "repo-links");
+  box.append(el("span", "repo-links-label", "바로가기"));
+
+  for (const repo of repos.slice(0, 8)) {
+    const link = el("a", "repo-link", repo.name);
+    link.href = safeUrl(repo.url, "https://github.com/") || "https://github.com/";
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    box.append(link);
+  }
+  if (repos.length > 8) {
+    box.append(el("span", "repo-links-label", "외 " + (repos.length - 8) + "개"));
+  }
+  return box;
+}
+
+// ---------- 점수판 ----------
+
+// 원형 점수판의 원 둘레 길이. 반지름이 52이므로 2 × π × 52 입니다.
+const RING_LENGTH = 2 * Math.PI * 52;
+
+// 기기 설정에서 "움직임 줄이기"를 켠 사람에게는 숫자가 올라가는 효과 없이 바로 보여 줍니다.
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// 점수대 이름. 점수판과 글자 색을 점수대에 따라 바꾸는 데 씁니다. (색은 css/style.css의 data-level 부분)
+function levelOf(score) {
+  if (score >= 90) return "top";
+  if (score >= 70) return "good";
+  if (score >= 40) return "mid";
+  return "low";
+}
+
+// 숫자가 지금 값에서 목표 값까지 0.6초 동안 차례로 올라가게(또는 내려가게) 합니다.
+let numberTimer = null;
+function animateNumber(node, to) {
+  cancelAnimationFrame(numberTimer);
+  const from = Number(node.textContent) || 0;
+  if (reduceMotion || from === to) {
+    node.textContent = to;
+    return;
+  }
+
+  const startTime = performance.now();
+  function step(now) {
+    const progress = Math.min((now - startTime) / 600, 1); // 0에서 1까지
+    node.textContent = Math.round(from + (to - from) * progress);
+    if (progress < 1) {
+      numberTimer = requestAnimationFrame(step); // 다음 화면 그릴 때 다시 부릅니다.
+    }
+  }
+  numberTimer = requestAnimationFrame(step);
+}
+
+// 점수판 숫자와 원을 주어진 점수로 맞춥니다.
+// 원은 "점선"으로 그리는데, 점선 한 칸의 길이를 원 둘레와 같게 하고
+// 시작 위치를 밀어서(dashoffset) 점수만큼만 보이게 합니다. 0점이면 전부 밀리고 100점이면 전부 보입니다.
+function setGauge(score) {
+  const ring = document.getElementById("gauge-ring");
+  ring.style.strokeDashoffset = RING_LENGTH * (1 - score / 100);
+  ring.style.opacity = score === 0 ? 0 : 1; // 0점일 때 원 끝의 둥근 점이 남지 않게 숨깁니다.
+  animateNumber(document.getElementById("score"), score);
+  document.getElementById("result").setAttribute("data-level", levelOf(score));
+}
+
+// 영역별 작은 점수판(프로필 / 저장소 / 활동)의 숫자와 원을 맞춥니다.
+// 작은 점수판 세 개는 profile.html에 미리 적어 두었고, 여기서는 값만 채웁니다.
+// bonus: "고쳤다고 치고" 체크한 항목이 영역별로 더해 주는 점수. 예: { 프로필: 15 }
+const MINI_RING_LENGTH = 2 * Math.PI * 26; // 작은 원의 둘레 (반지름 26)
+
+function renderGroups(groups, bonus) {
+  const box = document.getElementById("group-bars");
+
+  groups.forEach(function (group, index) {
+    const now = group.score + (bonus[group.name] || 0);
+    const mini = box.children[index];
+    mini.querySelector(".mini-number").textContent = now;
+    mini.querySelector(".mini-max").textContent = "/ " + group.max;
+    // 큰 점수판과 같은 방식: 원 둘레에서 비어 있어야 할 만큼 밀어 둡니다.
+    const ring = mini.querySelector(".mini-ring");
+    ring.style.strokeDashoffset = MINI_RING_LENGTH * (1 - now / group.max);
+    ring.style.opacity = now === 0 ? 0 : 1; // 0점일 때 원 끝의 둥근 점이 남지 않게 숨깁니다.
+  });
+}
+
+// ---------- 고쳤다고 치고 점수 보기 ----------
+// 고칠 점의 체크 칸을 누르면, 그 항목을 고쳤을 때의 점수를 바로 계산해 점수판에 보여 줍니다.
+// GitHub에 다시 묻지 않고 이미 계산해 둔 결과(report)만으로 더하기를 합니다.
+
+let currentReport = null; // 지금 화면에 그려진 점검 결과
+const checkedTodos = new Set(); // 체크한 고칠 점의 번호들
+
+function updateSimulation() {
+  const report = currentReport;
+  let gain = 0; // 체크한 항목으로 더 받는 점수
+  const bonus = {}; // 영역별로 더 받는 점수
+
+  for (const index of checkedTodos) {
+    const todo = report.todos[index];
+    const lost = todo.max - todo.score;
+    gain += lost;
+    bonus[todo.group] = (bonus[todo.group] || 0) + lost;
+  }
+
+  setGauge(report.score + gain);
+  renderGroups(report.groups, bonus);
+  document.getElementById("score-kind").textContent = checkedTodos.size > 0 ? "고쳤을 때 예상 점수" : "프로필 점수";
+
+  const summary = document.getElementById("todo-summary");
+  if (checkedTodos.size > 0) {
+    summary.textContent =
+      "체크한 " + checkedTodos.size + "가지를 고치면 " + report.score + "점 → " + (report.score + gain) + "점이 됩니다.";
+  } else {
+    const what = report.quickCount === report.todos.length ? "아래 항목을 모두" : "위에서 " + report.quickCount + "가지만";
+    summary.textContent =
+      what + " 고치면 " + report.score + "점 → " + report.quickScore + "점이 됩니다.";
+  }
+}
+
+// 점수판, 고칠 점, 잘한 점을 그립니다. report는 check.js의 checkProfile이 만든 결과입니다.
 function renderCheck(report) {
-  document.getElementById("score").textContent = report.score;
+  currentReport = report;
+
   document.getElementById("grade-title").textContent = report.grade.title;
   document.getElementById("grade-text").textContent = report.grade.text;
-  document.getElementById("score-fill").style.width = report.score + "%";
-  document.getElementById("score-bar").setAttribute("aria-label", "100점 만점에 " + report.score + "점");
 
   // ----- 고칠 점 -----
+  // 한 항목 = 한 줄. 왼쪽은 "고쳤다고 치기" 체크 칸, 오른쪽은 누르면 펼쳐지는 자세한 내용입니다.
+  // <details>는 누르면 펼쳐지고 다시 누르면 접히는 HTML 기본 요소이고, <summary>가 항상 보이는 제목 줄입니다.
   const todoList = document.getElementById("todo-list");
   document.getElementById("todo-count").textContent = report.todos.length + "개";
 
   if (report.todos.length === 0) {
-    todoList.append(el("p", "card empty", "고칠 점이 없습니다. 모든 항목을 채웠습니다."));
+    todoList.append(el("p", "empty", "고칠 점이 없습니다. 모든 항목을 채웠습니다."));
+    hide("todo-hint");
+    hide("recheck-box");
   } else {
-    // "이것만 고치면 몇 점" 안내
-    const summary = document.getElementById("todo-summary");
-    const what = report.quickCount === report.todos.length ? "아래 항목을 모두" : "위에서 " + report.quickCount + "가지만";
-    summary.textContent = what + " 고치면 " + report.score + "점 → " + report.quickScore + "점이 됩니다.";
-    summary.hidden = false;
+    show("todo-summary");
   }
 
-  for (const todo of report.todos) {
-    const card = el("article", "card todo");
+  report.todos.forEach(function (todo, index) {
+    const lost = todo.max - todo.score;
+    const row = el("div", "todo");
 
-    const head = el("div", "todo-head");
-    head.append(
-      el("h3", "todo-title", todo.title),
-      el("span", "points", todo.score + " / " + todo.max + "점")
+    // 왼쪽: 체크 칸
+    const label = el("label", "sim");
+    const box = el("input");
+    box.type = "checkbox";
+    box.setAttribute("aria-label", todo.title + " 항목을 고쳤다고 치기 (+" + lost + "점)");
+    box.addEventListener("change", function () {
+      if (box.checked) {
+        checkedTodos.add(index);
+      } else {
+        checkedTodos.delete(index);
+      }
+      row.classList.toggle("todo-checked", box.checked);
+      updateSimulation();
+    });
+    label.append(box);
+
+    // 오른쪽: 제목 줄 + 펼쳐지는 내용
+    const detail = el("details", "todo-detail"); // 처음에는 모두 접혀 있습니다.
+
+    // 제목 앞 모양 아이콘: 점수가 아예 없으면 세모, 일부만 받았으면 네모.
+    // 색을 구분하기 어려운 사람도 모양으로 알 수 있습니다. (뜻은 제목 아래 줄에 글로도 나옵니다)
+    const isNone = todo.score === 0;
+    const title = el("h3", "todo-title");
+    title.append(el("span", "state-icon " + (isNone ? "state-none" : "state-part")), todo.title);
+
+    // 제목 아래 작은 줄: 어느 영역인지와 지금 상태
+    const sub = el("span", "todo-sub");
+    sub.append(
+      el("span", "", todo.group),
+      el("span", "", isNone ? "아직 없음" : "일부만 됨"),
+      el("span", "points", "지금 " + todo.score + " / " + todo.max + "점"),
+      el("span", "", "약 " + todo.minutes + "분")
     );
+    const titleBox = el("div", "todo-title-box");
+    titleBox.append(title, sub);
 
-    const link = el("a", "todo-link", "GitHub에서 고치기");
-    link.href = safeUrl(todo.fixUrl, "https://github.com/") || "https://github.com/";
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
+    const head = el("summary", "todo-head");
+    // 오른쪽 꼬리표: 이 항목을 고치면 오르는 점수
+    head.append(titleBox, el("span", "gain", "+" + lost + "점"));
 
-    card.append(head, el("p", "todo-found", todo.found), el("p", "todo-tip", todo.tip));
-    if (todo.examples.length > 0) {
-      card.append(renderExamples(todo.examples));
+    // 펼쳤을 때 나오는 내용: 지금 상태 → 왜 중요한지 → 고치는 순서 → 저장소 바로가기 → 예시 문구
+    const body = el("div", "todo-body");
+    body.append(el("p", "todo-found", todo.found), el("p", "todo-tip", todo.why));
+
+    // 고치는 순서: 번호가 붙는 목록(<ol>)으로 만듭니다.
+    const steps = el("ol", "steps");
+    for (const step of todo.steps) {
+      steps.append(el("li", "", step));
     }
-    card.append(link);
-    todoList.append(card);
-  }
+    body.append(steps);
 
-  // ----- 잘한 점 -----
+    // 고쳐야 할 저장소가 있으면 저장소마다 바로가기 링크를 만듭니다. 없으면 "GitHub에서 고치기" 링크 하나만 둡니다.
+    if (todo.repos && todo.repos.length > 0) {
+      body.append(renderRepoLinks(todo.repos));
+    } else {
+      const link = el("a", "todo-link", "GitHub에서 고치기");
+      link.href = safeUrl(todo.fixUrl, "https://github.com/") || "https://github.com/";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      body.append(link);
+    }
+
+    if (todo.examples && todo.examples.length > 0) {
+      body.append(renderExamples(todo.examples));
+    }
+
+    detail.append(head, body);
+    row.append(label, detail);
+    todoList.append(row);
+  });
+
+  // ----- 잘한 점: 접어 둔 상자 안의 꼬리표 -----
   const doneList = document.getElementById("done-list");
   document.getElementById("done-count").textContent = report.dones.length + "개";
 
   if (report.dones.length === 0) {
-    doneList.replaceWith(el("p", "card empty", "아직 만점인 항목이 없습니다. 고칠 점부터 하나씩 채워 보세요."));
-    return;
+    hide("done-fold"); // 보여 줄 것이 없으면 상자째 숨깁니다.
+  }
+  for (const done of report.dones) {
+    const chip = el("li", "done-chip");
+    chip.append(el("span", "done-mark", "✓"), el("span", "", done.title), el("span", "points", "+" + done.max));
+    doneList.append(chip);
   }
 
-  for (const done of report.dones) {
-    const row = el("div", "done");
-    row.append(
-      el("span", "done-mark", "✓"),
-      el("span", "done-title", done.title),
-      el("span", "points", "+" + done.max)
-    );
-    doneList.append(row);
+  // 처음에는 아무것도 체크하지 않은 상태로 점수판을 그립니다.
+  updateSimulation();
+}
+
+// ---------- 최근 점검 기록 ----------
+// 점검한 아이디와 점수를 이 브라우저에 남겨 두면, 첫 화면에서 바로가기로 보여 줄 수 있습니다. (js/home.js)
+// 최근 것부터 5개까지만 보관합니다.
+
+function saveRecent(login, score) {
+  try {
+    let saved = JSON.parse(localStorage.getItem("git-check-recent"));
+    if (!Array.isArray(saved)) saved = [];
+    // 같은 아이디의 예전 기록은 빼고 맨 앞에 새로 넣습니다.
+    const others = saved.filter((one) => one && String(one.login).toLowerCase() !== login.toLowerCase());
+    const next = [{ login: login, score: score }].concat(others).slice(0, 5);
+    localStorage.setItem("git-check-recent", JSON.stringify(next));
+  } catch (error) {
+    // 저장하지 못해도 점검 결과를 보는 데는 지장이 없습니다.
   }
 }
 
-// ---------- 지난 점수와 비교 ----------
-// localStorage: 브라우저를 껐다 켜도 남아 있는 저장 공간입니다. 아이디별로 마지막 점수를 기억해 둡니다.
+// ---------- 지난 점수와 비교, 점수 기록 ----------
+// localStorage: 브라우저를 껐다 켜도 남아 있는 저장 공간입니다.
+// 아이디별로 점수가 바뀔 때마다 기록해 두고(최근 5번까지), 얼마나 올랐는지 보여 줍니다.
 // (이 브라우저 안에만 저장되고 어디로도 보내지 않습니다)
 
 function showScoreChange(login, score) {
-  const key = "git-check-score:" + login.toLowerCase();
+  const key = "git-check-history:" + login.toLowerCase();
   try {
-    const before = Number(localStorage.getItem(key));
-    const hadBefore = localStorage.getItem(key) !== null;
+    let history = JSON.parse(localStorage.getItem(key));
+    if (!Array.isArray(history)) history = [];
+    history = history.filter((one) => typeof one === "number"); // 숫자가 아닌 값은 버립니다.
 
-    if (hadBefore && before !== score) {
+    const before = history.length > 0 ? history[history.length - 1] : null;
+
+    // 지난 점검과 점수가 다를 때만 알려 주고, 기록에도 그때만 추가합니다.
+    if (before !== null && before !== score) {
       const diff = score - before;
       const change = document.getElementById("score-change");
       change.textContent =
@@ -193,9 +413,42 @@ function showScoreChange(login, score) {
         " (" + before + "점 → " + score + "점)";
       change.hidden = false;
     }
-    localStorage.setItem(key, String(score));
+    if (before !== score) {
+      history = history.concat(score).slice(-5);
+      localStorage.setItem(key, JSON.stringify(history));
+    }
+
+    // 기록이 3번 이상 쌓이면 흐름을 한 줄로 보여 줍니다. 예: 27 → 52 → 72
+    if (history.length >= 3) {
+      const line = document.getElementById("score-history");
+      line.textContent = "점수 기록: " + history.join(" → ");
+      line.hidden = false;
+    }
   } catch (error) {
     // 저장 공간을 쓸 수 없는 브라우저에서는 비교 문구만 생략합니다.
+  }
+}
+
+// ---------- 언제 가져온 결과인지, 조회를 몇 번 더 할 수 있는지 ----------
+
+function showFetchInfo(result) {
+  let text = "";
+
+  if (result.savedAt) {
+    // 10분 안에 본 결과를 다시 쓴 경우
+    const minutes = Math.floor((Date.now() - result.savedAt) / 60000);
+    text =
+      (minutes < 1 ? "방금" : minutes + "분 전에") +
+      " 가져와 저장해 둔 결과입니다. 프로필을 고쳤다면 '다시 검사'를 눌러 주세요.";
+  } else if (result.rate) {
+    // 한 번 점검에 요청을 3번 쓰므로, 남은 횟수를 3으로 나눈 만큼 더 점검할 수 있습니다.
+    const checksLeft = Math.floor(result.rate.remaining / 3);
+    text = "이 인터넷 연결에서 앞으로 약 " + checksLeft + "번 더 점검할 수 있습니다. (GitHub의 시간당 조회 제한)";
+  }
+
+  if (text) {
+    document.getElementById("fetch-line").textContent = text;
+    show("fetch-line");
   }
 }
 
@@ -227,7 +480,7 @@ function renderRepos(repos, languages) {
     if (repo.language) {
       const language = el("span");
       const dot = el("span", "dot");
-      dot.style.background = colorOf[repo.language] || "#C4CBD3";
+      dot.style.background = colorOf[repo.language] || "var(--lang-other)";
       language.append(dot, repo.language);
       meta.append(language);
     }
@@ -335,10 +588,14 @@ const username = cleanUsername(params.get("id"));
 // 주소가 profile.html?demo=1 이면 GitHub에 묻지 않고 미리 넣어 둔 예시 계정을 보여 줍니다.
 const isDemo = params.get("demo") === "1";
 
-document.getElementById("recheck").addEventListener("click", function () {
+function recheck() {
   clearCache(username);
   window.location.reload();
-});
+}
+
+// 다시 검사 버튼은 두 군데에 있습니다: 점수 상자 아래의 글자 버튼과, 고칠 점 목록 아래의 버튼.
+document.getElementById("recheck").addEventListener("click", recheck);
+document.getElementById("recheck-bottom").addEventListener("click", recheck);
 
 // ---------- 시작 ----------
 
@@ -347,13 +604,14 @@ async function start() {
     document.title = "예시 결과 · 깃점검";
     show("demo-badge");
     hide("recheck"); // 예시 계정은 바뀌지 않으므로 다시 검사할 것이 없습니다.
+    hide("recheck-box");
   } else if (username) {
     document.title = username + " 점검 결과 · 깃점검";
   }
 
   const result = isDemo ? { ok: true, data: getDemoPortfolio() } : await getPortfolio(username);
   if (!result.ok) {
-    showProblem(result.reason);
+    showProblem(result.reason, result.resetAt);
     return;
   }
 
@@ -364,7 +622,22 @@ async function start() {
   if (!isDemo) {
     showScoreChange(data.profile.login, report.score);
     showShortUrl(data.profile.login);
+    saveRecent(data.profile.login, report.score);
+    showFetchInfo(result);
   }
+
+  // "결과 카드 저장" 버튼: 지금 결과를 그림 한 장으로 내려받습니다. (그림 그리기는 js/card.js)
+  document.getElementById("save-card").addEventListener("click", function () {
+    saveCard({
+      name: data.profile.name || data.profile.login,
+      login: data.profile.login,
+      score: report.score,
+      gradeTitle: report.grade.title,
+      groups: report.groups,
+      address: shareUrl.replace(/^https?:\/\//, "").replace(/^file:.*$/, "깃점검"),
+      isDemo: isDemo,
+    });
+  });
   renderRepos(data.topRepos, data.languages);
   renderLanguages(data.languages);
   renderActivities(data.activities);

@@ -56,6 +56,23 @@ function makeError(reason) {
   return error;
 }
 
+// ---------- 남은 조회 횟수 ----------
+// GitHub는 응답마다 "앞으로 몇 번 더 부를 수 있는지"와 "언제 다시 채워지는지"를 헤더에 적어 보냅니다.
+// 그 값을 기억해 두었다가 화면에 알려 줍니다. (읽지 못하는 브라우저에서는 그냥 표시하지 않습니다)
+let rateInfo = null; // { remaining: 남은 횟수, resetAt: 다시 채워지는 시각(밀리초) }
+
+function readRate(response) {
+  const remaining = response.headers.get("x-ratelimit-remaining");
+  const reset = response.headers.get("x-ratelimit-reset");
+  if (remaining === null || reset === null) return;
+
+  const info = { remaining: Number(remaining), resetAt: Number(reset) * 1000 };
+  // 요청 세 개 중 가장 적게 남은 값이 지금의 실제 값입니다.
+  if (!rateInfo || info.remaining < rateInfo.remaining) {
+    rateInfo = info;
+  }
+}
+
 async function callGitHub(path) {
   let response;
   try {
@@ -66,6 +83,8 @@ async function callGitHub(path) {
     // 인터넷이 끊겼거나 GitHub에 연결하지 못한 경우
     throw makeError("network");
   }
+
+  readRate(response);
 
   if (response.status === 404) {
     throw makeError("not_found");
@@ -83,8 +102,9 @@ async function callGitHub(path) {
 // ---------- 가져온 데이터를 화면용으로 정리 ----------
 
 // 언어 색: 많이 쓴 순서대로 배정합니다. 색이 잘 구분되지 않는 사람도 알아볼 수 있게 밝기가 서로 다릅니다.
-const LANGUAGE_COLORS = ["#1F3A93", "#E08A00", "#7FB3F5", "#0B6E4F"];
-const OTHER_COLOR = "#C4CBD3";
+// 실제 색은 css/style.css의 --lang-1 ~ --lang-other에 있습니다. (밝은 화면과 어두운 화면에서 색이 다릅니다)
+const LANGUAGE_COLORS = ["var(--lang-1)", "var(--lang-2)", "var(--lang-3)", "var(--lang-4)"];
+const OTHER_COLOR = "var(--lang-other)";
 
 // 저장소마다 "주 언어"가 하나씩 있습니다. 그 개수를 세어 비율(%)로 바꿉니다.
 function summarizeLanguages(repos) {
@@ -153,7 +173,8 @@ function readCache(username) {
   try {
     const saved = JSON.parse(sessionStorage.getItem("git-check:" + username.toLowerCase()));
     const ageMinutes = (Date.now() - saved.savedAt) / 60000;
-    return ageMinutes < CACHE_MINUTES ? saved.data : null;
+    // 저장한 시각도 같이 돌려줍니다. 화면에서 "몇 분 전 결과"라고 알려 주는 데 씁니다.
+    return ageMinutes < CACHE_MINUTES ? saved : null;
   } catch (error) {
     return null;
   }
@@ -180,7 +201,10 @@ function writeCache(username, data) {
 }
 
 // ---------- 밖에서 부르는 함수 ----------
-// 성공: { ok: true, data: {...} }   실패: { ok: false, reason: "..." }
+// 성공: { ok: true, data: {...}, savedAt, rate }   실패: { ok: false, reason: "...", resetAt }
+//   savedAt: 저장해 둔 결과를 다시 쓴 경우 그 저장 시각 (새로 가져왔으면 null)
+//   rate: 남은 조회 횟수 정보 (알 수 없으면 null)
+//   resetAt: 횟수 제한에 걸렸을 때, 다시 조회할 수 있는 시각 (알 수 없으면 null)
 // 실패도 "값"으로 돌려주기 때문에, 화면 쪽에서 이유에 맞는 안내문을 고르기 쉽습니다.
 
 async function getPortfolio(username) {
@@ -190,7 +214,7 @@ async function getPortfolio(username) {
 
   const cached = readCache(username);
   if (cached) {
-    return { ok: true, data: cached };
+    return { ok: true, data: cached.data, savedAt: cached.savedAt, rate: null };
   }
 
   // 규칙을 통과한 값만 여기까지 오지만, 주소에 넣을 때는 한 번 더 안전한 모양으로 바꿉니다.
@@ -250,8 +274,12 @@ async function getPortfolio(username) {
     };
 
     writeCache(username, data);
-    return { ok: true, data: data };
+    return { ok: true, data: data, savedAt: null, rate: rateInfo };
   } catch (error) {
-    return { ok: false, reason: error.reason || "network" };
+    return {
+      ok: false,
+      reason: error.reason || "network",
+      resetAt: rateInfo ? rateInfo.resetAt : null,
+    };
   }
 }

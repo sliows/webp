@@ -9,6 +9,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+  <!-- 밝은 화면과 어두운 화면을 모두 지원한다고 브라우저에 알립니다. -->
+  <meta name="color-scheme" content="light dark">
+  <!-- 화면 색을 먼저 정하는 스크립트. 번쩍임을 막으려고 여기(head)에서 실행합니다. -->
+  <script src="js/theme.js"></script>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="profile-page">
@@ -21,99 +25,197 @@
       <span>깃점검</span>
     </a>
     <div class="header-right header-buttons">
-      <button type="button" id="copy-link" class="btn btn-outline">짧은 주소 복사</button>
+      <button type="button" id="theme-toggle" class="btn btn-ghost">어둡게 보기</button>
       <a href="index.html" class="btn btn-primary">다른 아이디 점검</a>
     </div>
   </header>
+  <noscript>
+    <p class="noscript">이 사이트는 자바스크립트가 켜져 있어야 동작합니다. 브라우저 설정에서 자바스크립트를 켜 주세요.</p>
+  </noscript>
 
   <main class="profile-main">
-    <!-- 1) 불러오는 동안 보이는 상자 -->
-    <section id="loading" class="card status" aria-live="polite">
-      <h1>점검하는 중입니다</h1>
-      <p>GitHub에서 공개 정보를 가져오고 있습니다.</p>
+    <!-- 1) 불러오는 동안: 내용이 들어올 자리에 회색 상자가 깜빡입니다. -->
+    <section id="loading" class="skeleton" aria-live="polite" aria-busy="true">
+      <p class="visually-hidden">점검하는 중입니다. GitHub에서 공개 정보를 가져오고 있습니다.</p>
+      <div class="skeleton-block" style="height: 560px"></div>
+      <div class="skeleton-block" style="height: 360px"></div>
     </section>
 
     <!-- 2) 문제가 생기면 보이는 상자 (글자는 js/profile.js가 채웁니다) -->
     <section id="problem" class="card status" role="alert" hidden>
       <h1 id="problem-title"></h1>
       <p id="problem-text"></p>
-      <a href="index.html" class="btn btn-primary">다른 아이디로 다시 해 보기</a>
+      <div class="status-buttons">
+        <a href="index.html" class="btn btn-primary">다른 아이디로 다시 해 보기</a>
+        <!-- 조회가 막혔을 때도 사이트가 어떤 것인지는 볼 수 있게 합니다. -->
+        <a id="problem-demo" href="profile.html?demo=1" class="btn btn-outline" hidden>예시 결과 보기</a>
+      </div>
     </section>
 
-    <!-- 3) 성공하면 보이는 내용 (빈 칸은 js/profile.js가 채웁니다) -->
+    <!-- 3) 성공하면 보이는 내용 (빈 칸은 js/profile.js가 채웁니다)
+         처음에는 "점수"와 "고칠 점"만 보이고, 나머지는 눌러야 펼쳐집니다. -->
     <div id="content" class="content" hidden>
-      <!-- 프로필 -->
-      <section class="card profile-top">
-        <img id="avatar" class="avatar" alt="" width="96" height="96">
-        <div class="profile-text">
+
+      <!-- (가) 왼쪽 칸: 누구의 결과인지 + 점수판. 넓은 화면에서는 화면을 내려도 왼쪽에 붙어 있습니다.
+           on-dark: 이 상자 안은 항상 어두운 바탕에 밝은 글자입니다. (css/style.css의 .on-dark) -->
+      <section id="result" class="result on-dark">
+        <div class="who">
+          <img id="avatar" class="avatar" alt="" width="56" height="56">
+          <!-- 프로필 사진을 못 불러오면 이름 첫 글자를 대신 보여 줍니다. -->
+          <div id="avatar-initial" class="avatar avatar-initial" aria-hidden="true" hidden></div>
           <div class="name-row">
             <h1 id="name"></h1>
             <a id="login-link" class="login-link" target="_blank" rel="noopener noreferrer"></a>
             <span id="demo-badge" class="badge" hidden>예시 계정</span>
           </div>
-          <p id="bio" class="bio" hidden></p>
         </div>
-        <div class="stats">
-          <div class="stat"><span id="stat-repos" class="stat-number"></span><span class="stat-label">공개 저장소</span></div>
-          <div class="stat"><span id="stat-stars" class="stat-number"></span><span class="stat-label">받은 별</span></div>
-          <div class="stat"><span id="stat-followers" class="stat-number"></span><span class="stat-label">팔로워</span></div>
-        </div>
-      </section>
 
-      <!-- 점수 -->
-      <section class="card score-card">
-        <div class="score-box">
-          <p class="score-label">프로필 점수</p>
-          <p class="score"><span id="score">0</span><span class="score-max"> / 100</span></p>
-        </div>
-        <div class="score-text">
-          <h2 id="grade-title"></h2>
-          <p id="grade-text"></p>
-          <p id="score-change" class="score-change" hidden></p>
-          <div id="score-bar" class="score-bar" role="img">
-            <div id="score-fill" class="score-fill"></div>
+        <!-- 원형 점수판: 바깥 원(gauge-ring)의 길이를 js/profile.js가 점수만큼 채웁니다. -->
+        <div class="gauge">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="gauge-track" cx="60" cy="60" r="52"/>
+            <circle id="gauge-ring" class="gauge-ring" cx="60" cy="60" r="52"/>
+          </svg>
+          <div class="gauge-text">
+            <span id="score" class="gauge-number">0</span>
+            <span class="gauge-max">/ 100점</span>
           </div>
         </div>
-        <button type="button" id="recheck" class="btn btn-outline">다시 검사</button>
-        <p id="share-line" class="share-line" hidden>이 결과의 짧은 주소 <span id="short-url" class="short-url"></span></p>
-        <p class="notice">공개된 정보만 점검합니다. 비공개 저장소와 비공개 활동은 포함되지 않습니다. 점수는 프로필의 정리 상태를 보는 것이며 실력을 평가하지 않습니다.</p>
+
+        <!-- 점수대 색 안내: 지금 점수가 속한 구간이 진하게 표시됩니다. -->
+        <ul class="legend" aria-label="점수대별 색 안내">
+          <li data-range="low"><span class="legend-dot"></span>0–39</li>
+          <li data-range="mid"><span class="legend-dot"></span>40–69</li>
+          <li data-range="good"><span class="legend-dot"></span>70–89</li>
+          <li data-range="top"><span class="legend-dot"></span>90–100</li>
+        </ul>
+
+        <div class="result-text">
+          <p id="score-kind" class="score-kind">프로필 점수</p>
+          <h2 id="grade-title" class="grade-title"></h2>
+          <p id="grade-text" class="grade-text"></p>
+          <p id="score-change" class="score-change" hidden></p>
+          <p id="score-history" class="score-history" hidden></p>
+        </div>
+
+        <!-- 영역별 작은 점수판 (프로필 / 저장소 / 활동). 숫자와 원의 길이는 js/profile.js가 채웁니다. -->
+        <div id="group-bars" class="minis">
+          <div class="mini mini-profile">
+            <div class="mini-gauge">
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <circle class="gauge-track" cx="32" cy="32" r="26"/>
+                <circle class="mini-ring" cx="32" cy="32" r="26"/>
+              </svg>
+              <span class="mini-number"></span>
+            </div>
+            <span class="mini-name">프로필</span>
+            <span class="mini-max"></span>
+          </div>
+          <div class="mini mini-repo">
+            <div class="mini-gauge">
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <circle class="gauge-track" cx="32" cy="32" r="26"/>
+                <circle class="mini-ring" cx="32" cy="32" r="26"/>
+              </svg>
+              <span class="mini-number"></span>
+            </div>
+            <span class="mini-name">저장소</span>
+            <span class="mini-max"></span>
+          </div>
+          <div class="mini mini-activity">
+            <div class="mini-gauge">
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <circle class="gauge-track" cx="32" cy="32" r="26"/>
+                <circle class="mini-ring" cx="32" cy="32" r="26"/>
+              </svg>
+              <span class="mini-number"></span>
+            </div>
+            <span class="mini-name">활동</span>
+            <span class="mini-max"></span>
+          </div>
+        </div>
+
+        <!-- 자주 쓰지 않는 기능은 글자 버튼으로 조용히 둡니다. -->
+        <div class="actions">
+          <button type="button" id="recheck" class="text-btn">다시 검사</button>
+          <button type="button" id="save-card" class="text-btn">결과 카드 저장</button>
+          <button type="button" id="copy-link" class="text-btn">짧은 주소 복사</button>
+        </div>
       </section>
 
-      <!-- 고칠 점 / 잘한 점 -->
-      <div class="columns">
-        <section class="column-main">
+      <!-- 오른쪽 칸: 고칠 점, 잘한 점, 프로필 요약, 안내문 -->
+      <div class="main-col">
+
+      <!-- (나) 고칠 점: 한 줄씩 나오고, 누르면 자세한 내용이 펼쳐집니다. -->
+      <section class="block">
+        <div class="block-head">
           <h2 class="section-title">고칠 점 <span id="todo-count" class="section-note"></span></h2>
-          <p id="todo-summary" class="todo-summary" hidden></p>
-          <div id="todo-list" class="todo-list"></div>
-        </section>
-        <aside class="column-side">
-          <h2 class="section-title">잘한 점 <span id="done-count" class="section-note"></span></h2>
-          <div id="done-list" class="card done-list"></div>
-        </aside>
+          <p id="todo-summary" class="todo-summary" aria-live="polite" hidden></p>
+          <p id="todo-hint" class="todo-hint">항목을 누르면 고치는 방법이 펼쳐집니다. 왼쪽 칸을 체크하면 고쳤을 때의 점수를 미리 볼 수 있습니다.</p>
+        </div>
+        <div id="todo-list" class="card todo-list"></div>
+        <!-- 고친 뒤 바로 누를 수 있게 목록 아래에도 다시 검사 버튼을 둡니다. -->
+        <div id="recheck-box" class="recheck-box">
+          <p>GitHub에서 고쳤나요? 다시 검사하면 점수가 얼마나 올랐는지 알려 드립니다. 반영에 1분쯤 걸릴 수 있습니다.</p>
+          <button type="button" id="recheck-bottom" class="btn btn-outline">다시 검사하기</button>
+        </div>
+      </section>
+
+      <!-- (다) 잘한 점: 한 줄 꼬리표 -->
+      <section id="done-fold" class="block">
+        <h2 class="section-title">잘한 점 <span id="done-count" class="section-note"></span></h2>
+        <ul id="done-list" class="done-chips"></ul>
+      </section>
+
+      <!-- (라) 지금 프로필 요약: 접어 둡니다. -->
+      <details class="card fold">
+        <summary><span class="section-title">프로필 요약</span> <span class="section-note">대표 프로젝트, 사용 언어, 최근 활동</span></summary>
+        <div class="fold-body">
+          <p id="bio" class="bio" hidden></p>
+          <div class="stats">
+            <div class="stat"><span id="stat-repos" class="stat-number"></span><span class="stat-label">공개 저장소</span></div>
+            <div class="stat"><span id="stat-stars" class="stat-number"></span><span class="stat-label">받은 별</span></div>
+            <div class="stat"><span id="stat-followers" class="stat-number"></span><span class="stat-label">팔로워</span></div>
+          </div>
+          <div class="columns">
+            <section class="column-main">
+              <h3 class="sub-title">대표 프로젝트</h3>
+              <div id="repo-grid" class="repo-grid"></div>
+            </section>
+            <aside class="column-side">
+              <h3 class="sub-title">사용 언어 <span class="section-note">저장소 수 기준</span></h3>
+              <div id="lang-card" class="lang-card"></div>
+              <h3 class="sub-title">최근 활동</h3>
+              <div id="activity-card" class="activity-card"></div>
+            </aside>
+          </div>
+        </div>
+      </details>
+
+      <!-- (마) 작은 안내문 -->
+      <div class="footnotes">
+        <p id="share-line" hidden>이 결과의 짧은 주소: <span id="short-url" class="short-url"></span></p>
+        <p class="notice">공개된 정보만 점검합니다. 비공개 저장소와 비공개 활동은 포함되지 않습니다. 점수는 프로필의 정리 상태를 보는 것이며 실력을 평가하지 않습니다.</p>
+        <!-- 언제 가져온 결과인지, 조회를 몇 번 더 할 수 있는지 (js/profile.js가 채웁니다) -->
+        <p id="fetch-line" hidden></p>
       </div>
 
-      <!-- 지금 프로필 요약 -->
-      <div class="columns">
-        <section class="column-main">
-          <h2 class="section-title">대표 프로젝트</h2>
-          <div id="repo-grid" class="repo-grid"></div>
-        </section>
-        <aside class="column-side">
-          <h2 class="section-title">사용 언어 <span class="section-note">저장소 수 기준</span></h2>
-          <div id="lang-card" class="card lang-card"></div>
-
-          <h2 class="section-title">최근 활동</h2>
-          <div id="activity-card" class="card activity-card"></div>
-        </aside>
-      </div>
+      </div><!-- 오른쪽 칸 끝 -->
     </div>
   </main>
 
+  <footer class="site-footer">
+    <p>깃점검 · 웹프로그래밍 수업 프로젝트 · <a href="https://github.com/sliows/webp/tree/main/1125" target="_blank" rel="noopener noreferrer">소스 코드</a></p>
+    <p>GitHub와 관계없는 학생 프로젝트입니다. GitHub에 공개된 정보만 읽으며, 어떤 정보도 따로 모으거나 보내지 않습니다.</p>
+  </footer>
+
   <!-- 순서가 중요합니다: 뒤 파일이 앞 파일의 함수를 씁니다.
-       github.js(정보 가져오기) → check.js(점수 매기기) → demo.js(예시 계정) → profile.js(화면에 그리기) -->
+       github.js(정보 가져오기) → check.js(점수 매기기) → demo.js(예시 계정) → card.js(결과 카드 그림)
+       → profile.js(화면에 그리기) -->
   <script src="js/github.js"></script>
   <script src="js/check.js"></script>
   <script src="js/demo.js"></script>
+  <script src="js/card.js"></script>
   <script src="js/profile.js"></script>
 </body>
 </html>
