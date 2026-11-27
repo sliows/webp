@@ -291,15 +291,32 @@ function renderActivities(activities) {
   }
 }
 
-// ---------- 링크 복사 버튼 ----------
+// ---------- 짧은 주소와 복사 버튼 ----------
+
+// 복사할 주소. 처음에는 지금 주소 그대로이고, 점검에 성공하면 짧은 주소로 바뀝니다.
+let shareUrl = window.location.href;
+
+// 긴 주소(.../profile.html?id=sliows)를 짧은 주소(.../?sliows)로 바꿔서 화면에 보여 줍니다.
+// 짧은 주소로 들어오면 js/home.js가 다시 이 결과 페이지로 보내 줍니다.
+function showShortUrl(login) {
+  // 내 컴퓨터에서 파일로 열었을 때(file:)는 짧은 주소가 동작하지 않으므로 그대로 둡니다.
+  if (window.location.protocol === "file:") return;
+
+  // new URL(".", 주소): 지금 주소에서 파일 이름을 떼고 폴더 주소만 남깁니다.
+  shareUrl = new URL(".", window.location.href).href + "?" + encodeURIComponent(login);
+
+  // 화면에는 https:// 를 떼고 보여 줍니다.
+  document.getElementById("short-url").textContent = shareUrl.replace(/^https?:\/\//, "");
+  show("share-line");
+}
 
 const copyButton = document.getElementById("copy-link");
 copyButton.addEventListener("click", async function () {
   try {
-    await navigator.clipboard.writeText(window.location.href);
+    await navigator.clipboard.writeText(shareUrl);
     copyButton.textContent = "복사했습니다";
     setTimeout(function () {
-      copyButton.textContent = "결과 링크 복사";
+      copyButton.textContent = "짧은 주소 복사";
     }, 2000);
   } catch (error) {
     // 복사가 막힌 브라우저에서는 주소창에서 직접 복사하도록 안내합니다.
@@ -346,6 +363,7 @@ async function start() {
   renderCheck(report);
   if (!isDemo) {
     showScoreChange(data.profile.login, report.score);
+    showShortUrl(data.profile.login);
   }
   renderRepos(data.topRepos, data.languages);
   renderLanguages(data.languages);

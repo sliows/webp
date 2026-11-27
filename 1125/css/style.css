@@ -415,9 +415,29 @@ input:focus-visible {
   color: var(--accent) !important;
 }
 
+/* 짧은 주소 한 줄 */
+.share-line {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.short-url {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  word-break: break-all;
+}
+
 /* 점수 상자 맨 아래 안내문: 한 줄을 통째로 차지합니다. */
 .notice {
   flex: 1 1 100%;
+  margin-top: -4px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
   font-size: 14px;
