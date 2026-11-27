@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>깃점검</title>
+  <!-- 브라우저 탭 아이콘 -->
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="profile-page">
+  <header class="site-header">
+    <a href="index.html" class="logo">
+      <svg aria-hidden="true" width="26" height="26" viewBox="0 0 28 28" fill="none">
+        <rect x="1.5" y="1.5" width="25" height="25" rx="6" stroke="currentColor" stroke-width="2"/>
+        <path d="M8 14.5l4 4 8-9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>깃점검</span>
+    </a>
+    <div class="header-right header-buttons">
+      <button type="button" id="copy-link" class="btn btn-outline">결과 링크 복사</button>
+      <a href="index.html" class="btn btn-primary">다른 아이디 점검</a>
+    </div>
+  </header>
+
+  <main class="profile-main">
+    <!-- 1) 불러오는 동안 보이는 상자 -->
+    <section id="loading" class="card status" aria-live="polite">
+      <h1>점검하는 중입니다</h1>
+      <p>GitHub에서 공개 정보를 가져오고 있습니다.</p>
+    </section>
+
+    <!-- 2) 문제가 생기면 보이는 상자 (글자는 js/profile.js가 채웁니다) -->
+    <section id="problem" class="card status" role="alert" hidden>
+      <h1 id="problem-title"></h1>
+      <p id="problem-text"></p>
+      <a href="index.html" class="btn btn-primary">다른 아이디로 다시 해 보기</a>
+    </section>
+
+    <!-- 3) 성공하면 보이는 내용 (빈 칸은 js/profile.js가 채웁니다) -->
+    <div id="content" class="content" hidden>
+      <!-- 프로필 -->
+      <section class="card profile-top">
+        <img id="avatar" class="avatar" alt="" width="96" height="96">
+        <div class="profile-text">
+          <div class="name-row">
+            <h1 id="name"></h1>
+            <a id="login-link" class="login-link" target="_blank" rel="noopener noreferrer"></a>
+            <span id="demo-badge" class="badge" hidden>예시 계정</span>
+          </div>
+          <p id="bio" class="bio" hidden></p>
+        </div>
+        <div class="stats">
+          <div class="stat"><span id="stat-repos" class="stat-number"></span><span class="stat-label">공개 저장소</span></div>
+          <div class="stat"><span id="stat-stars" class="stat-number"></span><span class="stat-label">받은 별</span></div>
+          <div class="stat"><span id="stat-followers" class="stat-number"></span><span class="stat-label">팔로워</span></div>
+        </div>
+      </section>
+
+      <!-- 점수 -->
+      <section class="card score-card">
+        <div class="score-box">
+          <p class="score-label">프로필 점수</p>
+          <p class="score"><span id="score">0</span><span class="score-max"> / 100</span></p>
+        </div>
+        <div class="score-text">
+          <h2 id="grade-title"></h2>
+          <p id="grade-text"></p>
+          <p id="score-change" class="score-change" hidden></p>
+          <div id="score-bar" class="score-bar" role="img">
+            <div id="score-fill" class="score-fill"></div>
+          </div>
+        </div>
+        <button type="button" id="recheck" class="btn btn-outline">다시 검사</button>
+        <p class="notice">공개된 정보만 점검합니다. 비공개 저장소와 비공개 활동은 포함되지 않습니다. 점수는 프로필의 정리 상태를 보는 것이며 실력을 평가하지 않습니다.</p>
+      </section>
+
+      <!-- 고칠 점 / 잘한 점 -->
+      <div class="columns">
+        <section class="column-main">
+          <h2 class="section-title">고칠 점 <span id="todo-count" class="section-note"></span></h2>
+          <p id="todo-summary" class="todo-summary" hidden></p>
+          <div id="todo-list" class="todo-list"></div>
+        </section>
+        <aside class="column-side">
+          <h2 class="section-title">잘한 점 <span id="done-count" class="section-note"></span></h2>
+          <div id="done-list" class="card done-list"></div>
+        </aside>
+      </div>
+
+      <!-- 지금 프로필 요약 -->
+      <div class="columns">
+        <section class="column-main">
+          <h2 class="section-title">대표 프로젝트</h2>
+          <div id="repo-grid" class="repo-grid"></div>
+        </section>
+        <aside class="column-side">
+          <h2 class="section-title">사용 언어 <span class="section-note">저장소 수 기준</span></h2>
+          <div id="lang-card" class="card lang-card"></div>
+
+          <h2 class="section-title">최근 활동</h2>
+          <div id="activity-card" class="card activity-card"></div>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <!-- 순서가 중요합니다: 뒤 파일이 앞 파일의 함수를 씁니다.
+       github.js(정보 가져오기) → check.js(점수 매기기) → demo.js(예시 계정) → profile.js(화면에 그리기) -->
+  <script src="js/github.js"></script>
+  <script src="js/check.js"></script>
+  <script src="js/demo.js"></script>
+  <script src="js/profile.js"></script>
+</body>
+</html>
