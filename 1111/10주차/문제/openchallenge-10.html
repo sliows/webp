@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<title>눈 내리는 샤갈의 마을</title>
+<style>
+body {
+    background-image: url("media/snow.jpg");
+    background-size: 100%;
+    background-repeat: no-repeat;
+    height: 100vh;
+    margin: 0;
+    overflow: hidden;
+}
+.snow {
+    position: absolute;
+    color: white;
+    font-size: 20px;
+}
+</style>
+</head>
+<body>
+<script>
+const N = 30;
+let snows = [];
+let w = window.innerWidth;
+let h = window.innerHeight;
+
+// 30개의 눈을 랜덤한 위치에 만들기
+for (let i = 0; i < N; i++) {
+    let div = document.createElement("div");
+    div.className = "snow";
+    div.innerHTML = "*";
+    div.x = Math.random() * w;
+    div.y = Math.random() * h;
+    div.speed = Math.random() * 3 + 1;   // 눈마다 속도 다르게
+    div.style.left = div.x + "px";
+    div.style.top = div.y + "px";
+    document.body.appendChild(div);
+    snows.push(div);
+}
+
+// 일정 시간 간격으로 위치 갱신
+setInterval(function () {
+    for (let s of snows) {
+        s.y += s.speed;
+        if (s.y > h - 20) {              // 바닥 근처에 닿으면 다시 위에서
+            s.y = 0;
+            s.x = Math.random() * w;
+        }
+        s.style.top = s.y + "px";
+        s.style.left = s.x + "px";
+    }
+}, 30);
+
+window.onresize = function () {
+    w = window.innerWidth;
+    h = window.innerHeight;
+};
+</script>
+</body></html>

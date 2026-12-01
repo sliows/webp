@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<title>이론문제 10</title>
+<script>
+// 이론문제 9 정답: ③ 2밀리초 간격으로 f() 함수가 10번 호출된다.
+
+// 이론문제 10: setTimeout()/clearTimeout()으로 다시 작성
+let sum = 0;
+let id;
+function f() {
+    sum++;
+    if (sum == 10) {
+        clearTimeout(id);
+        return;
+    }
+    id = setTimeout("f()", 2);
+}
+id = setTimeout("f()", 2);
+</script>
+</head>
+<body></body></html>

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<title>산수를 풀어 봅시다</title>
+<style>
+td { padding: 2px 10px; }
+</style>
+<script>
+function grade() {
+    let count = 0;
+    for (let i = 0; i < 4; i++) {
+        let exp = document.getElementById("q" + i);
+        let ans = document.getElementById("a" + i).value;
+        let correct = eval(exp.innerHTML);   // 수식 계산
+        if (ans.trim() != "" && parseInt(ans) == correct) {
+            count++;
+            exp.style.textDecoration = "none";
+        } else {
+            exp.style.textDecoration = "line-through"; // 틀리면 줄 긋기
+        }
+    }
+    document.getElementById("score").innerHTML = count;
+}
+</script>
+</head>
+<body>
+<h3>산수 문제를 풀어 봅시다.</h3>
+<p>수식을 계산하여 답을 입력하고 채점 버튼을 누르세요.</p>
+<hr>
+<table>
+<tr><td id="q0">5*6</td><td><input type="text" id="a0" size="8"></td></tr>
+<tr><td id="q1">7+5*3</td><td><input type="text" id="a1" size="8"></td></tr>
+<tr><td id="q2">23*2</td><td><input type="text" id="a2" size="8"></td></tr>
+<tr><td id="q3">35-7</td><td><input type="text" id="a3" size="8"></td></tr>
+<tr><td><button onclick="grade()">채점</button></td><td id="score">0</td></tr>
+</table>
+</body></html>

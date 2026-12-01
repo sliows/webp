@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<title>setTimeout()/clearTimeout()</title>
+<style>
+#clock { display: inline-block; border: 1px solid black; padding: 2px 5px; }
+</style>
+<script>
+let timerID = null;
+function startClock() {
+    let now = new Date();
+    document.getElementById("clock").innerHTML = now.toLocaleTimeString();
+    clearTimeout(timerID);               // 이전 타이머 제거
+    timerID = setTimeout(startClock, 1000); // 1초 후 다시 실행
+}
+</script>
+</head>
+<body onload="startClock()">
+<h3>div 태그에 시계 만들기</h3>
+<hr>
+<div id="clock"></div>
+</body></html>
